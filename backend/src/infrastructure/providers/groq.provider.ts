@@ -115,7 +115,7 @@ export class GroqProvider implements ILLMProvider {
       hasTools
     });
 
-    return this.callWithRetry(payload, requestId, logger);
+    return this.callWithRetry(payload, requestId, logger, 1, estimatedPromptTokens);
   }
 
   // ── Internal: single API call ─────────────────────────────────────────────
@@ -176,7 +176,8 @@ export class GroqProvider implements ILLMProvider {
     payload: any,
     requestId: string | undefined,
     logger: ReturnType<typeof contextLogger>,
-    attempt = 1
+    attempt = 1,
+    estimatedPromptTokens?: number
   ): Promise<LLMResponse> {
     const { data, duration } = await this.callGroqAPI(payload, requestId, logger);
 
@@ -197,7 +198,7 @@ export class GroqProvider implements ILLMProvider {
       );
 
       await new Promise(resolve => setTimeout(resolve, waitMs));
-      return this.callWithRetry(payload, requestId, logger, attempt + 1);
+      return this.callWithRetry(payload, requestId, logger, attempt + 1, estimatedPromptTokens);
     }
 
     // ── Success path ──────────────────────────────────────────────────────
@@ -217,6 +218,7 @@ export class GroqProvider implements ILLMProvider {
       tokensUsed,
       toolCallsCount: toolCalls?.length,
       finishReason,
+      estimatedPromptTokens,
       promptTokens: data?.usage?.prompt_tokens,
       completionTokens: data?.usage?.completion_tokens,
       reasoningTokens: data?.usage?.completion_tokens_details?.reasoning_tokens,

@@ -643,4 +643,79 @@ describe('ChatOrchestrator', () => {
       expect((await ask()).answer).toBe(CLAIM);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  describe('token budgets and LLM error handling', () => {
+    it('trims older conversation history once the token budget is exceeded', async () => {
+      const longTurn = 'alpha beta gamma '.repeat(800);
+      await orchestrator.process({
+        userMessage: 'Que cursos tienen?',
+        conversationHistory: [
+          { role: 'user', text: `mensaje-antiguo ${longTurn}` },
+          { role: 'assistant', text: `respuesta-antigua ${longTurn}` },
+          { role: 'user', text: 'mensaje-reciente' },
+          { role: 'assistant', text: 'respuesta-reciente' },
+        ],
+      });
+
+      const sentMessages = vi.mocked(mockLLMProvider.generateAnswer).mock.calls[0][0];
+      const serialized = sentMessages.map((m) => m.content).join('\n');
+      expect(serialized).toContain('mensaje-reciente');
+      expect(serialized).toContain('respuesta-reciente');
+      expect(serialized).not.toContain('mensaje-antiguo');
+    });
+
+    it('truncates oversized RAG context to stay within the prompt token budget', async () => {
+      const hugeContext = 'biblioteca merida lectura taller '.repeat(1500);
+      vi.mocked(mockRAGService.retrieveContext).mockResolvedValue({
+        ...RAG_HIT,
+        context: hugeContext,
+      } as unknown as Awaited<ReturnType<RAGService['retrieveContext']>>);
+
+      await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+
+      const systemMsg = vi.mocked(mockLLMProvider.generateAnswer).mock.calls[0][0][0].content;
+      expect(systemMsg.length).toBeLessThan(hugeContext.length);
+    });
+
+    it('rethrows RATE_LIMIT_EXCEEDED errors so error middleware can return 429', async () => {
+      vi.mocked(mockLLMProvider.generateAnswer).mockRejectedValue(
+        new Error('RATE_LIMIT_EXCEEDED:15:Intenta de nuevo en 15 segundos.')
+      );
+
+      await expect(
+        orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] })
+      ).rejects.toThrow('RATE_LIMIT_EXCEEDED:15');
+    });
+
+    it('returns a context-length guidance message on 400 / context length errors', async () => {
+      vi.mocked(mockLLMProvider.generateAnswer).mockRejectedValue({
+        status: 400,
+        message: 'maximum context length exceeded',
+      });
+
+      const result = await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+
+      expect(result.answer).toContain('demasiado extensa');
+      expect(result.tokensUsed).toBe(0);
+    });
+
+    it('returns a friendly wait message when the provider rejects with status 429', async () => {
+      vi.mocked(mockLLMProvider.generateAnswer).mockRejectedValue({ status: 429 });
+
+      const result = await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+
+      expect(result.answer).toContain('muchas solicitudes');
+      expect(result.tokensUsed).toBe(0);
+    });
+
+    it('falls back to the intent fallback on unexpected LLM provider errors', async () => {
+      vi.mocked(mockLLMProvider.generateAnswer).mockRejectedValue(new Error('network reset'));
+
+      const result = await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+
+      expect(result.answer).toBe(getIntentFallback('catalog'));
+      expect(result.tokensUsed).toBe(0);
+    });
+  });
 });

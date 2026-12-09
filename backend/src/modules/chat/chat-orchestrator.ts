@@ -34,6 +34,10 @@ import type { SessionMemoryService } from '../../services/session-memory.service
 import type { SentimentAnalyzerService } from '../../services/sentiment-analyzer.service.js';
 import type { VerificationThrottleService } from '../../services/verification-throttle.service.js';
 import { maskEmail } from '../../utils/pii.util.js';
+import { getEncoding } from 'js-tiktoken';
+
+// Inicializamos el tokenizador una sola vez a nivel de módulo para eficiencia
+const tokenizer = getEncoding('cl100k_base');
 
 export interface ChatOrchestratorInput {
   userMessage: string;
@@ -56,6 +60,15 @@ const RAG_FLOW_MAX_TOKENS = 600;
 const BRANCH_B_MAX_TOKENS = 300;
 /** Low reasoning effort: the answer is drafted from retrieved context, not deduced. */
 const CHAT_REASONING_EFFORT = 'low' as const;
+/** Presupuesto máximo de tokens para el historial conversacional (deja margen para system prompt, RAG y salida). */
+const MAX_HISTORY_TOKENS = 3000;
+/** Presupuesto máximo de tokens para el contexto RAG inyectado en el system prompt. */
+const MAX_RAG_TOKENS = 4000;
+
+const CONTEXT_LENGTH_MSG =
+  'Tu consulta es demasiado extensa o la conversación ha crecido mucho. Por favor, intenta hacer una pregunta más corta o inicia una nueva conversación.';
+const RATE_LIMIT_FALLBACK_MSG =
+  'El asistente está recibiendo muchas solicitudes en este momento. Por favor, espera unos segundos y vuelve a intentarlo.';
 
 /**
  * Thanks/farewell-only messages: answered without RAG or LLM (tokensUsed = 0).
@@ -174,13 +187,29 @@ export class ChatOrchestrator {
   }
 
   // ─── History Trimmer ─────────────────────────────────────────────────────
+  /**
+   * Token-aware sliding window.
+   * Iterates from newest to oldest, accumulating tokens (+4 overhead per ChatML message),
+   * and stops once the token budget is reached.
+   */
   private trimHistory(
     history: Array<{ role: 'user' | 'assistant'; text: string }>,
-    maxTurns = 3
+    maxTokens = MAX_HISTORY_TOKENS
   ): Array<{ role: 'user' | 'assistant'; text: string }> {
-    const maxMessages = maxTurns * 2;
-    if (history.length <= maxMessages) return history;
-    return history.slice(history.length - maxMessages);
+    let currentTokens = 0;
+    const reversedTrimmed: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+
+    for (let i = history.length - 1; i >= 0; i--) {
+      const msg = history[i];
+      const msgTokens = tokenizer.encode(msg.text).length + 4;
+      if (currentTokens + msgTokens > maxTokens) {
+        break;
+      }
+      currentTokens += msgTokens;
+      reversedTrimmed.push(msg);
+    }
+
+    return reversedTrimmed.reverse();
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -379,27 +408,20 @@ export class ChatOrchestrator {
 
     const ragResult = await this.ragService.retrieveContext(userMessage, { matchCount: 5 }, requestId);
     // Branch B: solo cuando el LLM habla (pedir email). Empathy prefix aplica aquí.
-    const empathyPrefix = isFrustrated ? EMPATHY_ALERT : '';
-    const systemPrompt = empathyPrefix + CHAT_SYSTEM_PROMPT + this.formatRagContextForPrompt(ragResult.context);
-    const trimmedHistory = this.trimHistory(conversationHistory);
-
-    const messages: LLMMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...trimmedHistory.map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.text,
-      })),
-      { role: 'user', content: userMessage },
-    ];
-
-    const response = await this.llmProvider.generateAnswer(
-      messages,
-      { temperature: 0.2, maxTokens: BRANCH_B_MAX_TOKENS, reasoningEffort: CHAT_REASONING_EFFORT },
-      requestId
-    );
-
-    const answer = this.trimIfTruncated(response, 'registration', logger) || ASK_FOR_EMAIL_FALLBACK;
-    return this.applyPolicy(answer, 'registration', ragResult.sources, response.tokensUsed, false, logger);
+    const safeRagContext = this.truncateRagContext(ragResult.context);
+    return this.runLlmFlow({
+      userMessage,
+      conversationHistory,
+      promptSuffix: this.formatRagContextForPrompt(safeRagContext),
+      intent: 'registration',
+      flow: 'registration',
+      sources: ragResult.sources,
+      llmOptions: { temperature: 0.2, maxTokens: BRANCH_B_MAX_TOKENS, reasoningEffort: CHAT_REASONING_EFFORT },
+      fallbackAnswer: ASK_FOR_EMAIL_FALLBACK,
+      isFrustrated,
+      requestId,
+      logger,
+    });
   }
 
   // ─── CATALOG FLOW ───────────────────────────────────────────────────────
@@ -438,27 +460,19 @@ export class ChatOrchestrator {
       return { answer: getIntentFallback('catalog'), sources: [], tokensUsed: 0 };
     }
 
-    const empathyPrefix = isFrustrated ? EMPATHY_ALERT : '';
-    const systemPrompt = empathyPrefix + CHAT_SYSTEM_PROMPT + this.formatRagContextForPrompt(ragResult.context);
-    const trimmedHistory = this.trimHistory(conversationHistory);
-
-    const messages: LLMMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...trimmedHistory.map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.text,
-      })),
-      { role: 'user', content: userMessage },
-    ];
-
-    const response = await this.llmProvider.generateAnswer(messages, {
-      temperature: 0.3,
-      maxTokens: RAG_FLOW_MAX_TOKENS,
-      reasoningEffort: CHAT_REASONING_EFFORT,
-    }, requestId);
-
-    const answer = this.trimIfTruncated(response, 'catalog', logger);
-    return this.applyPolicy(answer, 'catalog', ragResult.sources, response.tokensUsed, false, logger);
+    const safeRagContext = this.truncateRagContext(ragResult.context);
+    return this.runLlmFlow({
+      userMessage,
+      conversationHistory,
+      promptSuffix: this.formatRagContextForPrompt(safeRagContext),
+      intent: 'catalog',
+      flow: 'catalog',
+      sources: ragResult.sources,
+      llmOptions: { temperature: 0.3, maxTokens: RAG_FLOW_MAX_TOKENS, reasoningEffort: CHAT_REASONING_EFFORT },
+      isFrustrated,
+      requestId,
+      logger,
+    });
   }
 
   // ─── GENERAL FLOW ───────────────────────────────────────────────────────
@@ -505,27 +519,19 @@ export class ChatOrchestrator {
       return this.handleGeneralFallback(userMessage, conversationHistory, requestId, isFrustrated);
     }
 
-    const empathyPrefix = isFrustrated ? EMPATHY_ALERT : '';
-    const systemPrompt = empathyPrefix + CHAT_SYSTEM_PROMPT + this.formatRagContextForPrompt(ragResult.context);
-    const trimmedHistory = this.trimHistory(conversationHistory);
-
-    const messages: LLMMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...trimmedHistory.map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.text,
-      })),
-      { role: 'user', content: userMessage },
-    ];
-
-    const response = await this.llmProvider.generateAnswer(messages, {
-      temperature: 0.3,
-      maxTokens: RAG_FLOW_MAX_TOKENS,
-      reasoningEffort: CHAT_REASONING_EFFORT,
-    }, requestId);
-
-    const answer = this.trimIfTruncated(response, 'general', logger);
-    return this.applyPolicy(answer, 'general', ragResult.sources, response.tokensUsed, false, logger);
+    const safeRagContext = this.truncateRagContext(ragResult.context);
+    return this.runLlmFlow({
+      userMessage,
+      conversationHistory,
+      promptSuffix: this.formatRagContextForPrompt(safeRagContext),
+      intent: 'general',
+      flow: 'general',
+      sources: ragResult.sources,
+      llmOptions: { temperature: 0.3, maxTokens: RAG_FLOW_MAX_TOKENS, reasoningEffort: CHAT_REASONING_EFFORT },
+      isFrustrated,
+      requestId,
+      logger,
+    });
   }
 
   // ─── GENERAL FALLBACK ───────────────────────────────────────────────────
@@ -551,11 +557,54 @@ export class ChatOrchestrator {
     const logger = contextLogger(requestId);
     logger.info('Using general fallback (no RAG context)');
 
+    return this.runLlmFlow({
+      userMessage,
+      conversationHistory,
+      promptSuffix:
+        '\n\nNota: No se encontró información específica en la base de conocimientos para esta consulta. Responde solo con los datos institucionales de este prompt; si no cubren la pregunta, no completes con conocimiento propio: indícalo amablemente y deriva a los canales de contacto indicados arriba.',
+      intent: 'general',
+      flow: 'general-fallback',
+      sources: [],
+      llmOptions: { temperature: 0.3, maxTokens: RAG_FLOW_MAX_TOKENS, reasoningEffort: CHAT_REASONING_EFFORT },
+      isFrustrated,
+      requestId,
+      logger,
+    });
+  }
+
+  /**
+   * Executes an LLM-backed chat flow with token-trimmed history, standardized
+   * error handling, truncation recovery, and ResponsePolicy validation.
+   */
+  private async runLlmFlow(params: {
+    userMessage: string;
+    conversationHistory: Array<{ role: 'user' | 'assistant'; text: string }>;
+    promptSuffix: string;
+    intent: PolicyIntent;
+    flow: string;
+    sources: ChatResponse['sources'];
+    llmOptions: { temperature: number; maxTokens: number; reasoningEffort: typeof CHAT_REASONING_EFFORT };
+    fallbackAnswer?: string;
+    isFrustrated?: boolean;
+    requestId?: string;
+    logger: ReturnType<typeof contextLogger>;
+  }): Promise<ChatResponse> {
+    const {
+      userMessage,
+      conversationHistory,
+      promptSuffix,
+      intent,
+      flow,
+      sources,
+      llmOptions,
+      fallbackAnswer,
+      isFrustrated,
+      requestId,
+      logger,
+    } = params;
+
     const empathyPrefix = isFrustrated ? EMPATHY_ALERT : '';
-    const systemPrompt =
-      empathyPrefix +
-      CHAT_SYSTEM_PROMPT +
-      '\n\nNota: No se encontró información específica en la base de conocimientos para esta consulta. Responde solo con los datos institucionales de este prompt; si no cubren la pregunta, no completes con conocimiento propio: indícalo amablemente y deriva a los canales de contacto indicados arriba.';
+    const systemPrompt = empathyPrefix + CHAT_SYSTEM_PROMPT + promptSuffix;
     const trimmedHistory = this.trimHistory(conversationHistory);
 
     const messages: LLMMessage[] = [
@@ -567,14 +616,31 @@ export class ChatOrchestrator {
       { role: 'user', content: userMessage },
     ];
 
-    const response = await this.llmProvider.generateAnswer(messages, {
-      temperature: 0.3,
-      maxTokens: RAG_FLOW_MAX_TOKENS,
-      reasoningEffort: CHAT_REASONING_EFFORT,
-    }, requestId);
+    let response: LLMResponse;
+    try {
+      response = await this.llmProvider.generateAnswer(messages, llmOptions, requestId);
+    } catch (llmError: unknown) {
+      if (llmError instanceof Error && llmError.message.startsWith('RATE_LIMIT_EXCEEDED:')) {
+        throw llmError;
+      }
 
-    const answer = this.trimIfTruncated(response, 'general-fallback', logger);
-    return this.applyPolicy(answer, 'general', [], response.tokensUsed, false, logger);
+      logger.error('LLM Provider Error', { flow, error: String(llmError), requestId });
+
+      const errObj = llmError as { message?: string; status?: number } | null;
+      const errMsg = errObj?.message ?? '';
+      const errStatus = errObj?.status;
+
+      if (errMsg.includes('context length') || errStatus === 400) {
+        return this.applyPolicy(CONTEXT_LENGTH_MSG, intent, [], 0, false, logger);
+      }
+      if (errStatus === 429) {
+        return this.applyPolicy(RATE_LIMIT_FALLBACK_MSG, intent, [], 0, false, logger);
+      }
+      return this.applyPolicy(fallbackAnswer ?? getIntentFallback(intent), intent, [], 0, false, logger);
+    }
+
+    const answer = this.trimIfTruncated(response, flow, logger) || (fallbackAnswer ?? '');
+    return this.applyPolicy(answer, intent, sources, response.tokensUsed, false, logger);
   }
 
   // ─── Truncation handling ────────────────────────────────────────────────
@@ -606,7 +672,7 @@ export class ChatOrchestrator {
   private applyPolicy(
     answer: string,
     intent: PolicyIntent,
-    sources: any[],
+    sources: ChatResponse['sources'],
     tokensUsed: number,
     isDbBacked: boolean,
     logger: ReturnType<typeof contextLogger>
@@ -761,6 +827,19 @@ export class ChatOrchestrator {
     // Instrucción cerrada: sin fuentes que cubran la pregunta, derivar a contacto en
     // lugar de completar con conocimiento paramétrico del modelo.
     return `\n\n${ragContext}\n\nUtiliza la información anterior como referencia para responder con precisión. Si ni esta información ni los datos institucionales de este prompt responden la pregunta del usuario, no completes con conocimiento propio: dilo con honestidad y deriva a los canales de contacto indicados arriba.`;
+  }
+
+  /**
+   * Truncates retrieved RAG context to a maximum token budget so system prompt +
+   * context + conversation history fit within the LLM context window.
+   */
+  private truncateRagContext(context: string, maxTokens = MAX_RAG_TOKENS): string {
+    if (!context || context.trim() === '') return '';
+
+    const tokens = tokenizer.encode(context);
+    if (tokens.length <= maxTokens) return context;
+
+    return tokenizer.decode(tokens.slice(0, maxTokens));
   }
 
   /**
