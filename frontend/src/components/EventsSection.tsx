@@ -26,7 +26,15 @@ const CAROUSEL_INTERVAL_MS = 5_000;
 // Espacio no separable: evita que «a. m.» y «p. m.» se partan entre líneas.
 const NBSP = String.fromCharCode(160);
 
+/** `date` es solo texto para mostrar; `lastDay` decide si aún se admite la inscripción. */
+interface ScheduledEvent extends Event {
+  readonly lastDay: Date;
+}
 
+/** Un evento termina al acabar su último día, en la hora local del visitante. */
+function hasEnded({ lastDay }: ScheduledEvent, now: Date): boolean {
+  return now >= new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() + 1);
+}
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
@@ -35,9 +43,10 @@ export function EventsSection(): JSX.Element {
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(true);
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
 
-  const EVENTS = useMemo<Event[]>(() => {
+  const EVENTS = useMemo<ScheduledEvent[]>(() => {
     const now = new Date();
     const year = now.getFullYear();
+    const month = now.getMonth();
     const monthName = now.toLocaleString('es-ES', { month: 'long' });
     const capitalizedMonth = monthName.charAt(0).toUpperCase() + monthName.slice(1);
 
@@ -47,6 +56,7 @@ export function EventsSection(): JSX.Element {
         image: eventLiterary,
         title: `Festival del Libro ${year}`,
         date: `5-10 ${capitalizedMonth} ${year}`,
+        lastDay: new Date(year, month, 10),
         location: 'Biblioteca Central',
         description:
           'Una semana dedicada a la literatura con autores invitados, talleres de escritura y presentaciones de libros.',
@@ -56,6 +66,7 @@ export function EventsSection(): JSX.Element {
         image: eventChildren,
         title: 'Cuentacuentos Infantil',
         date: `2 ${capitalizedMonth} ${year}`,
+        lastDay: new Date(year, month, 2),
         location: 'Todas las bibliotecas',
         description:
           'Sesiones de narración oral para niños de 3 a 10 años con actividades interactivas y manualidades.',
@@ -65,6 +76,7 @@ export function EventsSection(): JSX.Element {
         image: eventDigital,
         title: 'Taller de Alfabetización Digital',
         date: `8 ${capitalizedMonth} ${year}`,
+        lastDay: new Date(year, month, 8),
         location: 'Biblioteca Norte',
         description: 'Aprende a usar computadoras, internet y herramientas digitales básicas. Cupos limitados.',
       },
@@ -73,6 +85,7 @@ export function EventsSection(): JSX.Element {
         image: cursoBraille,
         title: 'Taller Método Braille: El Braille y la comunicación táctil',
         date: `13 de octubre al 6 de noviembre de 2026, de 9:00${NBSP}a.${NBSP}m. a 12:00${NBSP}p.${NBSP}m.`,
+        lastDay: new Date(2026, 10, 6),
         location: 'Biblioteca Pública Central Estadal Simón Bolívar',
         description: '12 clases. Aprende el sistema de lectura y escritura táctil para personas con discapacidad visual. Un espacio de inclusión y aprendizaje para todos.',
       },
@@ -102,6 +115,8 @@ export function EventsSection(): JSX.Element {
     setCurrentIndex(index);
   };
 
+  const now = new Date();
+
   return (
     <section id="eventos" className="py-20 bg-gradient-institutional text-primary-foreground">
       <div className="container mx-auto px-4">
@@ -123,7 +138,9 @@ export function EventsSection(): JSX.Element {
               role="list"
               aria-label="Carrusel de eventos"
             >
-              {EVENTS.map((event, idx) => (
+              {EVENTS.map((event, idx) => {
+                const ended = hasEnded(event, now);
+                return (
                 <div key={event.id} className="w-full flex-shrink-0" role="listitem">
                   <div className="h-full grid grid-rows-[auto_1fr] md:grid-rows-1 md:grid-cols-2 gap-0 bg-card text-foreground rounded-2xl overflow-hidden shadow-institutional">
                     <div className="aspect-video md:aspect-auto">
@@ -148,15 +165,17 @@ export function EventsSection(): JSX.Element {
                       </div>
                       <p className="text-foreground/80 leading-relaxed mb-6">{event.description}</p>
                       <button
-                        className="self-start inline-flex items-center px-6 py-3 rounded-lg bg-ibime-green text-white font-semibold shadow-md hover:bg-ibime-green/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-ibime-green transition-colors"
+                        className="self-start inline-flex items-center px-6 py-3 rounded-lg bg-ibime-green text-white font-semibold shadow-md hover:bg-ibime-green/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-ibime-green transition-colors disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none disabled:cursor-not-allowed"
+                        disabled={ended}
                         onClick={() => setSelectedEvent(event)}
                       >
-                        Inscribirse
+                        {ended ? 'Evento finalizado' : 'Inscribirse'}
                       </button>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
