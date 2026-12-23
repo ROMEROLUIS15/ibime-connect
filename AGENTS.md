@@ -83,11 +83,12 @@ The pipeline spans three directories, all under `backend/src/`: `controllers/cha
 
 1. **IntentClassifier** (`intent-classifier.ts`) — pure regex, no LLM. Priority 0: any email pattern → `registration`. Otherwise `catalog` / `general`.
 2. **SentimentAnalyzerService** — synchronous, <1ms, no I/O. Frustration score ≥2 injects an empathy prefix into the system prompt for Branch B / catalog / general **only** — never Branch A.
-3. Intent switch:
+3. **Course questions** (`course-answer.ts`, pure, no I/O), only when the intent is not `registration`: the answer is built by code from `CourseService.listActive()` (no RAG, no LLM, no cache, `sources: []`, at most 900 characters because a history item is capped at 1000). A generic question lists the open courses; a question naming a course answers with that one (its closing message if ended); a failed lookup gives the catalog fallback. A topic that matches no title falls through to the intent switch, and only a RAG miss there returns the open courses instead of the fixed fallback or the LLM.
+4. Intent switch:
    - **registration** → Privacy Gate (Redis, via `services/session-memory.service.ts`, is the authoritative source of the session email) then **Branch A** (known email: fully deterministic, LLM *not called*, `tokensUsed=0`, gated behind phone-ownership verification) or **Branch B** (unknown email: LLM only asks for the email).
-   - **catalog** → RAG (`rag.service.ts`, fail-hard if similarity < 0.65) → LLM. On a miss, `getCatalogMissFallback` answers without the LLM: the Koha link for "catálogo" questions that do not mention training, the courses text otherwise.
+   - **catalog** → RAG (`rag.service.ts`, fail-hard if similarity < 0.65) → LLM. On a miss, `getCatalogMissFallback` answers without the LLM: the Koha link for "catálogo" questions that do not mention training, the courses text otherwise (a course question gets the open courses list instead).
    - **general** → greeting hardcoded, else RAG + LLM.
-4. **ResponsePolicy** (`response-policy.ts`) — last gate before output: structural validation + `ResponseGuardrail` (regex blocks user-state hallucinations) + per-intent fallback. Branch A responses are `isDbBacked` and exempt from the guardrail. **Final output is controlled 100% here, never by the LLM.**
+5. **ResponsePolicy** (`response-policy.ts`) — last gate before output: structural validation + `ResponseGuardrail` (regex blocks user-state hallucinations) + per-intent fallback. Branch A responses are `isDbBacked` and exempt from the guardrail. **Final output is controlled 100% here, never by the LLM.**
 
 Security-critical invariants when editing the chat flow:
 - The chat endpoint is **public and unauthenticated**. `consultar_inscripciones` returns PII, so `check_registration.tool.ts` is self-protecting: it requires `email` + `phone` and verifies ownership regardless of caller. "email not found" and "phone mismatch" must return the *identical* generic `not_verified` response (anti-enumeration).
@@ -106,7 +107,7 @@ Two auth tiers, and the split is deliberate:
 
 ## Courses
 
-The events section renders `public.courses` through `GET /v1/courses` (`services/course.service.ts`); publishing a course is adding a row, not code. `shared/courses/course-schedule.ts` is the single closing rule (end date, else start date, else still open), used by the card, the form and `RegistrationService.register`, which rejects unknown or paused titles (404) and ended courses (410) before inserting. Registrations match the course **by title**, so a new edition needs a new title. The table has RLS with no policies: only the backend reads it.
+The events section renders `public.courses` through `GET /v1/courses` (`services/course.service.ts`); publishing a course is adding a row, not code. `shared/courses/course-schedule.ts` is the single closing rule (end date, else start date, else still open), used by the card, the form and `RegistrationService.register`, which rejects unknown or paused titles (404) and ended courses (410) before inserting. The chat reads the same rows (see the chat pipeline above) and writes dates with `shared/courses/course-dates.ts` (Venezuelan time), as the card does; it never registers anyone. Registrations match the course **by title**, so a new edition needs a new title. The table has RLS with no policies: only the backend reads it.
 
 ## Env config
 
@@ -129,7 +130,7 @@ Husky v9: `pre-commit` runs lint-staged (eslint --fix on staged files); `pre-pus
 
 Backend coverage is **gated**, not just reported: `vitest.config.ts` fails the run below 82% statements / 74% branches / 78% functions / 82% lines. Those thresholds are pinned a few points under actual coverage on purpose (to absorb the flake) — raise them when coverage improves, don't lower them to make a run pass. The frontend has no coverage gate.
 
-Current suite sizes: **615 backend + 139 frontend** unit tests and **20** Playwright tests. `README.md` (badge, stack table, suite table, pyramid) and `docs/CODE_QUALITY.md` repeat these numbers — update them together when the counts change.
+Current suite sizes: **709 backend + 139 frontend** unit tests and **20** Playwright tests. `README.md` (badge, stack table, suite table, pyramid) and `docs/CODE_QUALITY.md` repeat these numbers — update them together when the counts change.
 
 Three GitHub Actions workflows (`ci.yml`, `e2e.yml`, `heartbeat.yml`); only the last needs explaining. `heartbeat.yml` is a cron every 6h that wakes the Render backend and pings Supabase to keep the free tiers from sleeping — not a quality gate, so don't "fix" it by deleting it. The **real** Render keep-alive is an UptimeRobot HTTP monitor every 14 min, configured outside this repo; nothing in the tree points to it.
 

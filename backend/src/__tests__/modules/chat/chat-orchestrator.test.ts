@@ -3,6 +3,7 @@ import { ChatOrchestrator } from '../../../modules/chat/chat-orchestrator.js';
 import type { ILLMProvider } from '../../../domain/interfaces/index.js';
 import type { RAGService } from '../../../services/rag.service.js';
 import { ToolRegistry } from '../../../services/tools.service.js';
+import { CourseService } from '../../../services/course.service.js';
 import { getIntentFallback } from '../../../modules/chat/response-policy.js';
 import { CHAT_SYSTEM_PROMPT } from '../../../modules/chat/system-prompt.js';
 import { logger } from '../../../infrastructure/logger/index.js';
@@ -24,6 +25,13 @@ const RAG_HIT = {
 };
 
 const RAG_MISS = { context: '', sources: [], maxSimilarity: 0, hit: false };
+
+/**
+ * Pregunta de cursos sobre un tema sin curso publicado: sigue yendo por RAG + LLM.
+ * Las genéricas ("¿qué cursos tienen?") se responden desde la tabla
+ * (chat-orchestrator-courses.test.ts).
+ */
+const TOPIC_MSG = 'Que cursos de computacion tienen?';
 
 /** Resultado de la tool cuando la propiedad SÍ se verificó (teléfono coincide). */
 const verified = (cursos: string[]) =>
@@ -52,6 +60,9 @@ describe('ChatOrchestrator', () => {
 
     // Por defecto la tool verifica con un curso; cada test puede sobreescribirlo.
     vi.spyOn(ToolRegistry.prototype, 'executeTool').mockResolvedValue(verified(['Taller de Python']));
+
+    // Sin cursos publicados y sin tocar la base de datos.
+    vi.spyOn(CourseService, 'listActive').mockResolvedValue([]);
 
     orchestrator = new ChatOrchestrator(mockLLMProvider, mockRAGService);
   });
@@ -407,7 +418,7 @@ describe('ChatOrchestrator', () => {
         { role: 'assistant' as const, text: 'Assistant message 2' },
       ];
 
-      await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: shortHistory });
+      await orchestrator.process({ userMessage: TOPIC_MSG, conversationHistory: shortHistory });
 
       const calls = vi.mocked(mockLLMProvider.generateAnswer).mock.calls;
       expect(calls.length).toBeGreaterThan(0);
@@ -415,7 +426,7 @@ describe('ChatOrchestrator', () => {
     });
 
     it('should only include system message and new message when history is empty', async () => {
-      await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+      await orchestrator.process({ userMessage: TOPIC_MSG, conversationHistory: [] });
 
       const calls = vi.mocked(mockLLMProvider.generateAnswer).mock.calls;
       expect(calls.length).toBeGreaterThan(0);
@@ -425,14 +436,14 @@ describe('ChatOrchestrator', () => {
 
   // ---------------------------------------------------------------------------
   describe('catalog flow — RAG fail-hard (RAG-03)', () => {
-    it('should return the catalog fallback without calling the LLM when RAG misses', async () => {
+    it('should answer from the courses table without calling the LLM when RAG misses a course topic', async () => {
       vi.mocked(mockRAGService.retrieveContext).mockResolvedValue(RAG_MISS);
 
-      const result = await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+      const result = await orchestrator.process({ userMessage: TOPIC_MSG, conversationHistory: [] });
 
       expect(mockRAGService.retrieveContext).toHaveBeenCalled();
       expect(mockLLMProvider.generateAnswer).not.toHaveBeenCalled();
-      expect(result.answer).toBe(getIntentFallback('catalog'));
+      expect(result.answer).toContain('No tengo información publicada sobre ese tema');
       expect(result.sources).toEqual([]);
       expect(result.tokensUsed).toBe(0);
     });
@@ -456,17 +467,23 @@ describe('ChatOrchestrator', () => {
     it.each([
       '¿Dónde está el catálogo de cursos?',
       '¿Tienen un catálogo de talleres y capacitaciones?',
-      '¿Cuál es la oferta académica?',
-    ])('should keep the courses fallback when RAG misses a courses question: %s', async (userMessage) => {
+    ])('should answer a generic courses question from the table, not Koha: %s', async (userMessage) => {
+      const result = await orchestrator.process({ userMessage, conversationHistory: [] });
+
+      expect(mockRAGService.retrieveContext).not.toHaveBeenCalled();
+      expect(result.answer).toContain('No hay cursos con inscripción abierta');
+    });
+
+    it('should keep the courses fallback when RAG misses a question about the academic offer', async () => {
       vi.mocked(mockRAGService.retrieveContext).mockResolvedValue(RAG_MISS);
 
-      const result = await orchestrator.process({ userMessage, conversationHistory: [] });
+      const result = await orchestrator.process({ userMessage: '¿Cuál es la oferta académica?', conversationHistory: [] });
 
       expect(result.answer).toBe(getIntentFallback('catalog'));
     });
 
     it('should call the LLM with the retrieved sources when RAG hits', async () => {
-      const result = await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+      const result = await orchestrator.process({ userMessage: TOPIC_MSG, conversationHistory: [] });
 
       expect(mockLLMProvider.generateAnswer).toHaveBeenCalledTimes(1);
       expect(result.answer).toBe(LLM_RESPONSE.content);
@@ -477,7 +494,7 @@ describe('ChatOrchestrator', () => {
   // ---------------------------------------------------------------------------
   describe('RAG context instruction (RAG-04)', () => {
     it('should not authorize answering from the model own knowledge when the context does not cover the question', async () => {
-      await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+      await orchestrator.process({ userMessage: TOPIC_MSG, conversationHistory: [] });
 
       const systemPrompt = vi.mocked(mockLLMProvider.generateAnswer).mock.calls[0][0][0].content;
       const instructionAfterContext = systemPrompt.slice(systemPrompt.indexOf(RAG_HIT.context) + RAG_HIT.context.length);
@@ -505,8 +522,8 @@ describe('ChatOrchestrator', () => {
 
   // ---------------------------------------------------------------------------
   describe('intent classification routing', () => {
-    it('should route a catalog query ("que cursos tienen") to RAG', async () => {
-      await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
+    it('should route a course topic question to RAG', async () => {
+      await orchestrator.process({ userMessage: TOPIC_MSG, conversationHistory: [] });
       expect(mockRAGService.retrieveContext).toHaveBeenCalled();
     });
 
@@ -518,13 +535,14 @@ describe('ChatOrchestrator', () => {
 
     it('should route "como me inscribo" as a catalog intent (future action, not registration)', async () => {
       await orchestrator.process({ userMessage: 'Como me inscribo en un taller?', conversationHistory: [] });
-      expect(mockRAGService.retrieveContext).toHaveBeenCalled();
+      expect(CourseService.listActive).toHaveBeenCalled();
+      expect(ToolRegistry.prototype.executeTool).not.toHaveBeenCalled();
     });
   });
 
   // ---------------------------------------------------------------------------
   describe('output budget and truncated answers', () => {
-    const CATALOG_MSG = 'Que cursos tienen?';
+    const CATALOG_MSG = TOPIC_MSG;
     const GENERAL_MSG = 'Cual es el horario de la biblioteca?';
     const REGISTRATION_MSG = 'En que cursos estoy inscrito?';
 

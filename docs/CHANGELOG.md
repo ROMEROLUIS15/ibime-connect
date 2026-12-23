@@ -2,6 +2,23 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [2.9.0] - 2026-12-23
+### 💬 El chat responde sobre los cursos desde la base de datos
+
+#### 🔐 Backend
+- Las preguntas sobre cursos se responden por código con los cursos activos de `public.courses`: sin LLM ni vectores, y un curso recién publicado aparece de inmediato. La pregunta genérica lista los cursos abiertos; la que nombra un curso responde solo con ese (o avisa que ya finalizó).
+- Un tema que no coincide con ningún curso sigue por el RAG; si no hay acierto, se muestran los cursos abiertos en lugar del texto fijo.
+- Si falla la consulta, se responde con el teléfono y el correo de contacto. El chat no inscribe a nadie.
+
+#### 🎨 Frontend
+- El formato de fechas de los cursos pasa a `shared/courses/course-dates.ts`, compartido con el chat.
+
+#### 🧪 Testing
+- +94 unit de backend.
+- Totales: **848** unit (709 backend + 139 frontend), **20** E2E.
+
+---
+
 ## [2.8.0] - 2026-12-23
 ### 📅 Cursos desde la base de datos y cierre automático de inscripciones
 

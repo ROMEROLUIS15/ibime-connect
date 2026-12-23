@@ -7,6 +7,8 @@
  *      - "registration" → Direct DB tool call (LLM only used to ask for email when missing)
  *      - "catalog"      → RAG retrieval + LLM generation
  *      - "general"      → LLM generation with institutional knowledge only
+ *      Course questions (not registration) are answered first, by code, from the
+ *      courses table (see course-answer.ts).
  *   3. Apply ResponsePolicy as the last gate before any response reaches the user
  *   4. Emit structured observability logs
  *   5. Return a unified ChatResponse
@@ -23,8 +25,10 @@ import type { ILLMProvider, LLMMessage, LLMResponse } from '../../domain/interfa
 import { inject, injectable } from 'tsyringe';
 import { createHash } from 'crypto';
 import { classifyIntent } from './intent-classifier.js';
+import { answerCourseQuestion, isCourseQuestion, type CourseAnswer } from './course-answer.js';
+import { CourseService } from '../../services/course.service.js';
 import { isFondoEditorialTitle } from '../knowledge/fondo-editorial-seed.js';
-import { applyResponsePolicy, getCatalogMissFallback, trimToLastCompleteSentence, type ChatIntent as PolicyIntent } from './response-policy.js';
+import { applyResponsePolicy, getCatalogMissFallback, getIntentFallback, trimToLastCompleteSentence, type ChatIntent as PolicyIntent } from './response-policy.js';
 import { contextLogger } from '../../infrastructure/logger/index.js';
 import { wrapChain } from '../../infrastructure/observability/tracing.js';
 import { CHAT_SYSTEM_PROMPT } from './system-prompt.js';
@@ -137,18 +141,29 @@ export class ChatOrchestrator {
       logger.info('Sentiment: user appears frustrated', { sentimentScore });
     }
 
+    const course =
+      intent !== 'registration' && isCourseQuestion(userMessage)
+        ? await this.handleCourses(userMessage, requestId)
+        : null;
+    // Tema sin curso publicado: sigue el flujo normal y esto cubre un RAG sin acierto.
+    const missAnswer = course?.kind === 'unmatched' ? course.missAnswer : undefined;
+
     let result: ChatResponse;
-    switch (intent) {
-      case 'registration':
-        result = await this.handleRegistration(userMessage, conversationHistory, requestId, input.sessionId, isFrustrated);
-        break;
-      case 'catalog':
-        result = await this.handleCatalog(userMessage, conversationHistory, requestId, isFrustrated);
-        break;
-      case 'general':
-      default:
-        result = await this.handleGeneral(userMessage, conversationHistory, requestId, isFrustrated);
-        break;
+    if (course?.kind === 'answer') {
+      result = { answer: course.answer, sources: [], tokensUsed: 0 };
+    } else {
+      switch (intent) {
+        case 'registration':
+          result = await this.handleRegistration(userMessage, conversationHistory, requestId, input.sessionId, isFrustrated);
+          break;
+        case 'catalog':
+          result = await this.handleCatalog(userMessage, conversationHistory, requestId, isFrustrated, missAnswer);
+          break;
+        case 'general':
+        default:
+          result = await this.handleGeneral(userMessage, conversationHistory, requestId, isFrustrated, missAnswer);
+          break;
+      }
     }
 
     const duration = Date.now() - startTime;
@@ -392,15 +407,40 @@ export class ChatOrchestrator {
     return this.applyPolicy(answer, 'registration', ragResult.sources, response.tokensUsed, false, logger);
   }
 
+  // ─── COURSES FLOW ───────────────────────────────────────────────────────
+  private handleCourses = wrapChain(
+    async (userMessage: string, requestId?: string): Promise<CourseAnswer> => {
+      return this._handleCourses(userMessage, requestId);
+    },
+    'ChatOrchestrator.handleCourses',
+    { flow: 'courses' }
+  );
+
+  /** Sin caché: un curso recién publicado aparece en la siguiente pregunta. */
+  private async _handleCourses(userMessage: string, requestId?: string): Promise<CourseAnswer> {
+    const logger = contextLogger(requestId);
+
+    try {
+      const courses = await CourseService.listActive(requestId);
+      const answer = answerCourseQuestion(userMessage, courses, new Date());
+      logger.info('Course question', { result: answer.kind, courseCount: courses.length });
+      return answer;
+    } catch (error) {
+      logger.warn('Course lookup failed', { error: String(error) });
+      return { kind: 'answer', answer: getIntentFallback('catalog') };
+    }
+  }
+
   // ─── CATALOG FLOW ───────────────────────────────────────────────────────
   private handleCatalog = wrapChain(
     async (
       userMessage: string,
       conversationHistory: Array<{ role: 'user' | 'assistant'; text: string }>,
       requestId?: string,
-      isFrustrated?: boolean
+      isFrustrated?: boolean,
+      missAnswer?: string
     ): Promise<ChatResponse> => {
-      return this._handleCatalog(userMessage, conversationHistory, requestId, isFrustrated);
+      return this._handleCatalog(userMessage, conversationHistory, requestId, isFrustrated, missAnswer);
     },
     'ChatOrchestrator.handleCatalog',
     { flow: 'catalog' }
@@ -410,7 +450,8 @@ export class ChatOrchestrator {
     userMessage: string,
     conversationHistory: Array<{ role: 'user' | 'assistant'; text: string }>,
     requestId?: string,
-    isFrustrated?: boolean
+    isFrustrated?: boolean,
+    missAnswer?: string
   ): Promise<ChatResponse> {
     const logger = contextLogger(requestId);
 
@@ -425,7 +466,7 @@ export class ChatOrchestrator {
     // y una invención plausible pasa la ResponsePolicy. Respuesta determinista.
     if (!ragResult.hit) {
       logger.info('RAG miss (fail-hard) — returning catalog fallback without LLM call');
-      return { answer: getCatalogMissFallback(userMessage), sources: [], tokensUsed: 0 };
+      return { answer: missAnswer ?? getCatalogMissFallback(userMessage), sources: [], tokensUsed: 0 };
     }
 
     const empathyPrefix = isFrustrated ? EMPATHY_ALERT : '';
@@ -457,9 +498,10 @@ export class ChatOrchestrator {
       userMessage: string,
       conversationHistory: Array<{ role: 'user' | 'assistant'; text: string }>,
       requestId?: string,
-      isFrustrated?: boolean
+      isFrustrated?: boolean,
+      missAnswer?: string
     ): Promise<ChatResponse> => {
-      return this._handleGeneral(userMessage, conversationHistory, requestId, isFrustrated);
+      return this._handleGeneral(userMessage, conversationHistory, requestId, isFrustrated, missAnswer);
     },
     'ChatOrchestrator.handleGeneral',
     { flow: 'general' }
@@ -469,7 +511,8 @@ export class ChatOrchestrator {
     userMessage: string,
     conversationHistory: Array<{ role: 'user' | 'assistant'; text: string }>,
     requestId?: string,
-    isFrustrated?: boolean
+    isFrustrated?: boolean,
+    missAnswer?: string
   ): Promise<ChatResponse> {
     const logger = contextLogger(requestId);
 
@@ -486,6 +529,10 @@ export class ChatOrchestrator {
     });
 
     if (!ragResult.hit) {
+      if (missAnswer !== undefined) {
+        logger.info('RAG miss on a course question — returning the open courses without LLM call');
+        return { answer: missAnswer, sources: [], tokensUsed: 0 };
+      }
       logger.info('RAG miss (fail-hard) — using fallback LLM call');
       return this.handleGeneralFallback(userMessage, conversationHistory, requestId, isFrustrated);
     }
