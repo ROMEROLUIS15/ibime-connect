@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { formatCourseDates } from '@/lib/course-dates';
+import { formatCourseDates } from '@shared/courses/course-dates';
 
 const NB = String.fromCharCode(160);
 const am = `${NB}a.${NB}m.`;

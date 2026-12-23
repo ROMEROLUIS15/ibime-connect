@@ -2,6 +2,8 @@
 
 La sección **Próximos Eventos** muestra las filas de la tabla `public.courses` de Supabase. Para publicar un curso se agrega una fila; no hace falta cambiar código ni volver a desplegar.
 
+El asistente del chat también responde las preguntas sobre cursos con estas filas.
+
 ## Cómo agregar un curso
 
 1. En el panel de Supabase, abre **Table Editor → courses**.

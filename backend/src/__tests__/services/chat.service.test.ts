@@ -1,5 +1,6 @@
 ﻿import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ChatService } from '../../services/chat.service.js';
+import { CourseService } from '../../services/course.service.js';
 import type { ILLMProvider } from '../../domain/interfaces/index.js';
 import type { RAGService } from '../../services/rag.service.js';
 
@@ -60,15 +61,18 @@ describe('ChatService', () => {
       );
     });
 
-    it('should route catalog queries through RAG (not registration)', async () => {
+    it('should answer a generic courses question from the table, not RAG or registration', async () => {
       // Arrange
+      const listActive = vi.spyOn(CourseService, 'listActive').mockResolvedValue([]);
       const input = { userMessage: 'Que cursos tienen disponibles?', conversationHistory: [] };
 
       // Act
       await service.processChat(input);
 
       // Assert
-      expect(mockRAGService.retrieveContext).toHaveBeenCalled();
+      expect(listActive).toHaveBeenCalled();
+      expect(mockRAGService.retrieveContext).not.toHaveBeenCalled();
+      expect(mockLLMProvider.generateAnswer).not.toHaveBeenCalled();
     });
   });
 

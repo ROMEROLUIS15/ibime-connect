@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Calendar, MapPin } from 'lucide-react';
 import { COURSE_ENDED_MESSAGE, isCourseEnded } from '@shared/courses/course-schedule';
 import { useCourses } from '@/hooks/use-courses';
 import { useNow } from '@/hooks/use-now';
-import { formatCourseDates } from '@/lib/course-dates';
+import { formatCourseDates } from '@shared/courses/course-dates';
 import { RegistrationModal } from './RegistrationModal';
 
 import eventLiterary from '@/assets/eventos/event-literary.webp';

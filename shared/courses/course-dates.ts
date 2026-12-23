@@ -1,8 +1,8 @@
 /**
- * frontend/src/lib/course-dates.ts
+ * shared/courses/course-dates.ts
  *
  * Texto de las fechas de un curso, siempre en hora de Venezuela (sea cual sea la
- * zona del navegador). Se arma a mano a partir de las partes numéricas porque el
+ * zona del navegador). La usan la tarjeta de eventos y el chat. Se arma a mano a partir de las partes numéricas porque el
  * formato en español de ICU varía entre motores.
  */
 
