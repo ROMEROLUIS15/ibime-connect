@@ -59,6 +59,12 @@ export type CreateCourseRegistrationInput = z.infer<typeof createCourseRegistrat
 
 // ─── Chat ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Largo máximo de una respuesta del asistente. El widget la reenvía en el
+ * historial, así que el historial debe aceptar al menos lo mismo.
+ */
+export const MAX_ANSWER_LENGTH = 1500;
+
 export const chatRequestSchema = z.object({
   userMessage: z
     .string()
@@ -69,7 +75,7 @@ export const chatRequestSchema = z.object({
     .array(
       z.object({
         role: z.enum(['user', 'assistant']),
-        text: z.string().max(1000),
+        text: z.string().max(MAX_ANSWER_LENGTH),
       }),
     )
     .max(20, 'Historial demasiado largo')

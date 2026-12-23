@@ -2,6 +2,18 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [2.9.1] - 2026-12-23
+### 🩹 Una respuesta larga ya no bloquea la conversación
+
+#### 🔐 Backend
+- El historial aceptaba 1000 caracteres por mensaje, pero el chat responde hasta 1500: tras una respuesta larga, los mensajes siguientes fallaban con 400. Ambos límites usan ahora `MAX_ANSWER_LENGTH` (`shared/validators/schemas.ts`).
+
+#### 🧪 Testing
+- +3 unit de backend.
+- Totales: **851** unit (712 backend + 139 frontend), **20** E2E.
+
+---
+
 ## [2.9.0] - 2026-12-23
 ### 💬 El chat responde sobre los cursos desde la base de datos
 

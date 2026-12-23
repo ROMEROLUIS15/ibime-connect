@@ -18,7 +18,7 @@ export type CourseAnswer =
   /** Tema sin curso publicado: `missAnswer` solo se usa si el RAG tampoco acierta. */
   | { kind: 'unmatched'; missAnswer: string };
 
-// El historial del chat admite 1000 caracteres por mensaje (shared/validators/schemas.ts).
+// Una lista más larga no se lee bien en el widget; queda bajo MAX_ANSWER_LENGTH.
 const MAX_LENGTH = 900;
 const MAX_TITLE_LENGTH = 200;
 const MAX_LOCATION_LENGTH = 150;
