@@ -43,6 +43,21 @@ export function getIntentFallback(intent: ChatIntent): string {
   return FALLBACKS[intent];
 }
 
+const LIBRARY_CATALOG_FALLBACK = 'Puedes consultar el catálogo en línea de las bibliotecas del IBIME en http://www.ibime.gob.ve:8000/ (sistema Koha), donde puedes buscar por título, autor o tema. Si necesitas ayuda, contáctanos al teléfono 0274-2623898 o al correo contactoibime@gmail.com.';
+
+const CATALOG_WORD = /cat[aá]logo/i;
+const TRAINING_WORDS = /curso|taller|capacitaci|\bformaci|programa|actividad|evento|inscri|acad[eé]mic/i;
+
+/**
+ * Fallback for a RAG miss in the catalog flow. The classifier sends both course
+ * questions and "catálogo" to that flow, so a question about the catalog that
+ * does not mention training gets the library catalog instead of the courses text.
+ */
+export function getCatalogMissFallback(userMessage: string): string {
+  const asksForLibraryCatalog = CATALOG_WORD.test(userMessage) && !TRAINING_WORDS.test(userMessage);
+  return asksForLibraryCatalog ? LIBRARY_CATALOG_FALLBACK : getIntentFallback('catalog');
+}
+
 /**
  * Maximum acceptable answer length (characters).
  * Prevents runaway LLM responses.

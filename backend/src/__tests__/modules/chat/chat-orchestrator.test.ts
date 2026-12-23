@@ -437,6 +437,34 @@ describe('ChatOrchestrator', () => {
       expect(result.tokensUsed).toBe(0);
     });
 
+    it.each([
+      '¿Dónde consulto el catálogo?',
+      'DONDE VEO EL CATALOGO',
+      '¿Me das información del catálogo de libros?',
+    ])('should point to Koha when RAG misses a library catalog question: %s', async (userMessage) => {
+      vi.mocked(mockRAGService.retrieveContext).mockResolvedValue(RAG_MISS);
+
+      const result = await orchestrator.process({ userMessage, conversationHistory: [] });
+
+      expect(mockLLMProvider.generateAnswer).not.toHaveBeenCalled();
+      expect(result.answer).toContain('http://www.ibime.gob.ve:8000/');
+      expect(result.answer).not.toMatch(/cursos|talleres/i);
+      expect(result.sources).toEqual([]);
+      expect(result.tokensUsed).toBe(0);
+    });
+
+    it.each([
+      '¿Dónde está el catálogo de cursos?',
+      '¿Tienen un catálogo de talleres y capacitaciones?',
+      '¿Cuál es la oferta académica?',
+    ])('should keep the courses fallback when RAG misses a courses question: %s', async (userMessage) => {
+      vi.mocked(mockRAGService.retrieveContext).mockResolvedValue(RAG_MISS);
+
+      const result = await orchestrator.process({ userMessage, conversationHistory: [] });
+
+      expect(result.answer).toBe(getIntentFallback('catalog'));
+    });
+
     it('should call the LLM with the retrieved sources when RAG hits', async () => {
       const result = await orchestrator.process({ userMessage: 'Que cursos tienen?', conversationHistory: [] });
 
