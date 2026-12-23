@@ -24,7 +24,7 @@ import { inject, injectable } from 'tsyringe';
 import { createHash } from 'crypto';
 import { classifyIntent } from './intent-classifier.js';
 import { isFondoEditorialTitle } from '../knowledge/fondo-editorial-seed.js';
-import { applyResponsePolicy, getIntentFallback, trimToLastCompleteSentence, type ChatIntent as PolicyIntent } from './response-policy.js';
+import { applyResponsePolicy, getCatalogMissFallback, trimToLastCompleteSentence, type ChatIntent as PolicyIntent } from './response-policy.js';
 import { contextLogger } from '../../infrastructure/logger/index.js';
 import { wrapChain } from '../../infrastructure/observability/tracing.js';
 import { CHAT_SYSTEM_PROMPT } from './system-prompt.js';
@@ -425,7 +425,7 @@ export class ChatOrchestrator {
     // y una invención plausible pasa la ResponsePolicy. Respuesta determinista.
     if (!ragResult.hit) {
       logger.info('RAG miss (fail-hard) — returning catalog fallback without LLM call');
-      return { answer: getIntentFallback('catalog'), sources: [], tokensUsed: 0 };
+      return { answer: getCatalogMissFallback(userMessage), sources: [], tokensUsed: 0 };
     }
 
     const empathyPrefix = isFrustrated ? EMPATHY_ALERT : '';
