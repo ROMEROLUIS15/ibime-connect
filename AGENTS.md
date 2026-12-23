@@ -4,14 +4,14 @@ This file provides guidance to coding agents working with code in this repositor
 
 ## What this is
 
-IBIME Connect — institutional platform for the Mérida state library network (Venezuela). The centerpiece is an AI chat assistant with a **hybrid deterministic/probabilistic** engine: the LLM is *never* allowed to decide the final output. See `README.md` (Spanish) for the full architecture narrative and `docs/ARCHITECTURE.md`, `docs/AI_STRATEGY.md`. Other docs (all Spanish): `docs/CARGA_DE_CATALOGO.md` (how to populate the RAG `knowledge_base`), `docs/CONTRIBUTING.md` (branch flow + standards), `docs/CODE_QUALITY.md` (the local + CI quality gate), `docs/DATA_RETENTION.md` (PII retention policy — still a **PROPUESTA**, plazos not yet ratified), `docs/AUDITORIA_RAG.md` (2026-08-26 audit of the retrieval pipeline measured against production — read it before touching the RAG; its **Estado de las correcciones** table tracks each finding: code fixes for RAG-01/03/04/06/07/08/10/11 are in `develop`, the RAG-01 and RAG-10 migrations were applied to prod on 2026-09-24 (recorded in `supabase_migrations.schema_migrations` under their file versions), RAG-02 and RAG-05 are still open, RAG-09 was skipped because `chunkText` is unused), and `docs/CHANGELOG.md`.
+IBIME Connect — institutional platform for the Mérida state library network (Venezuela). The centerpiece is an AI chat assistant with a **hybrid deterministic/probabilistic** engine: the LLM is *never* allowed to decide the final output. See `README.md` (Spanish) for the full architecture narrative and `docs/ARCHITECTURE.md`, `docs/AI_STRATEGY.md`. Other docs (all Spanish): `docs/CARGA_DE_CATALOGO.md` (how to populate the RAG `knowledge_base`), `docs/CARGA_DE_CURSOS.md` (how to publish a course in `public.courses`), `docs/CONTRIBUTING.md` (branch flow + standards), `docs/CODE_QUALITY.md` (the local + CI quality gate), `docs/DATA_RETENTION.md` (PII retention policy — still a **PROPUESTA**, plazos not yet ratified), `docs/AUDITORIA_RAG.md` (2026-08-26 audit of the retrieval pipeline measured against production — read it before touching the RAG; its **Estado de las correcciones** table tracks each finding: code fixes for RAG-01/03/04/06/07/08/10/11 are in `develop`, the RAG-01 and RAG-10 migrations were applied to prod on 2026-09-24 (recorded in `supabase_migrations.schema_migrations` under their file versions), RAG-02 and RAG-05 are still open, RAG-09 was skipped because `chunkText` is unused), and `docs/CHANGELOG.md`.
 
 ## Monorepo layout
 
 Three npm workspaces installed independently (no root workspace linking):
 
 - `backend/` — **Node ≥22** (required: `@supabase/supabase-js` 2.110+ needs Node 22's native WebSocket; on Node 20 `createClient` throws at import and the backend won't boot). Dev server on **port 3000** (`PORT` env, default 3000).
-- `frontend/` — Dev server on **port 4000** (`strictPort`). The hexagonal (ports/adapters) layering applies to the **assistant path only** — `domain/ports/AssistantPort.ts` → `infrastructure/adapters/BackendAssistantAdapter.ts` → `application/use-cases/AskAssistantUseCase.ts`. Everything else (contact, events) is plain `services/`; don't force new code into the hexagon unless it talks to the assistant. The assistant **UI** is deliberately split: `components/IBIMEAssistant.tsx` owns the chat window plus all client state (messages, `sessionId`, DI of the use-case, focus-trap), while `components/assistant/AssistantLauncher.tsx` is the floating mascot (the institutional **owl**, `assets/asistente/buho_8-removebg-preview.webp`) + speech-bubble launcher — purely presentational, knows nothing of the chat pipeline, and only signals the parent via `onToggle`. Keep that boundary: launcher = presentation, `IBIMEAssistant` = state/logic.
+- `frontend/` — Dev server on **port 4000** (`strictPort`). The hexagonal (ports/adapters) layering applies to the **assistant path only** — `domain/ports/AssistantPort.ts` → `infrastructure/adapters/BackendAssistantAdapter.ts` → `application/use-cases/AskAssistantUseCase.ts`. Everything else (contact, courses) is plain `services/`; don't force new code into the hexagon unless it talks to the assistant. The assistant **UI** is deliberately split: `components/IBIMEAssistant.tsx` owns the chat window plus all client state (messages, `sessionId`, DI of the use-case, focus-trap), while `components/assistant/AssistantLauncher.tsx` is the floating mascot (the institutional **owl**, `assets/asistente/buho_8-removebg-preview.webp`) + speech-bubble launcher — purely presentational, knows nothing of the chat pipeline, and only signals the parent via `onToggle`. Keep that boundary: launcher = presentation, `IBIMEAssistant` = state/logic.
 - `shared/` — Zod schemas + domain types imported by both sides via the `@shared/*` path alias. `"type": "module"`.
 
 ## Commands
@@ -26,7 +26,7 @@ npx vitest run -t "name of the test" --prefix backend
 Frontend-specific:
 
 ```bash
-npm run test --prefix frontend                # all frontend tests (120, jsdom)
+npm run test --prefix frontend                # all frontend tests (139, jsdom)
 npm run build --prefix frontend               # vite build
 cd frontend && npx vitest run src/components/ServicesSection.test.tsx   # single file
 cd frontend && npx vitest run -t "name of the test"                     # single test
@@ -62,7 +62,7 @@ Path aliases (declared in both `vite.config.ts` and `vitest.config.ts` — add n
 - **Routing** is a small SPA in `App.tsx`: `/`, `/koha`, `/libro-hablado`, `/fondo-editorial`, `/sid`, `/donation-criteria`, `*`. `<IBIMEAssistant />` is mounted **outside `<Routes>`** on purpose so the chat floats over every route and survives navigation — don't move it into a route. `<ScrollToTop />` sits inside `<BrowserRouter>` to reset scroll on route change.
 - `pages/Index.tsx` is a one-page composition: `Navbar` → the `components/*Section.tsx` blocks in fixed order (Hero, AboutIBIME, CulturalVideos, MissionVision, News, PlanVacacional, Gallery, Events, Services, VisitorCounter, Contact) → `Footer` + `FloatingButtons`. New landing content is usually a new `*Section` component slotted into `Index`, not a new route.
 - **All backend HTTP goes through `lib/api-url.ts`** (`buildApiUrl` / `apiFetch`), which returns the typed `ApiResult<T>` from `@shared/types/domain` instead of throwing. `VITE_API_URL` wins in production; otherwise it falls back to `http://localhost:3000/api`. Don't call `fetch` directly in a component or service.
-- `services/` (`contact.service.ts`, `events.service.ts`) are thin `apiFetch` wrappers re-exported through `services/index.ts`; components import from `@/services`.
+- `services/` (`contact.service.ts`, `courses.service.ts`, `events.service.ts`) are thin `apiFetch` wrappers re-exported through `services/index.ts`; components import from `@/services`.
 - `lib/supabase.ts` is the **single** lazily-created Supabase client — never import the auto-generated `integrations/supabase/client.ts` directly. `integrations/supabase/types.ts` is generated; treat it as read-only.
 - `lib/session-id.ts` mints the chat `sessionId` (UUID v4). The backend uses it as the authoritative Redis key for the Privacy Gate, so a missing/invalid one silently downgrades that gate to the weaker history-hash fallback.
 
@@ -101,8 +101,12 @@ Security-critical invariants when editing the chat flow:
 `api.routes.ts` mounts **every route twice**: under `/api/v1/*` and again under a legacy unversioned prefix (`/api/chat`, `/api/contact`, …). Adding an endpoint means adding both mounts, and changing one silently leaves the other stale.
 
 Two auth tiers, and the split is deliberate:
-- **Public, unauthenticated**: `chat`, `contact`, `registrations`. The chat limiter allows **6 req/min per IP** (sized against Groq's 30 RPM free tier) and is skipped entirely when `NODE_ENV=test`.
+- **Public, unauthenticated**: `chat`, `contact`, `courses` (GET), `registrations`. The chat limiter allows **6 req/min per IP** (sized against Groq's 30 RPM free tier) and is skipped entirely when `NODE_ENV=test`.
 - **Admin-only** via `requireAdminKey` (`middlewares/admin-auth.middleware.ts`, timing-safe compare against `ADMIN_SECRET`): knowledge ingestion, the curation agent, `POST /admin/flush-cache`, and `POST /admin/rag-probe` (also under `/v1`: embeds each question and returns its top-k similarities with **no threshold**, to calibrate RAG-05 — no LLM call, no cache, no writes). On the agent route the guard runs *before* multer parses the upload, so unauthorized requests are rejected before any file is read — keep that ordering. `ADMIN_SECRET` is optional in `env.config.ts`; tests pin it to `test-admin-secret` via `vitest.config.ts`.
+
+## Courses
+
+The events section renders `public.courses` through `GET /v1/courses` (`services/course.service.ts`); publishing a course is adding a row, not code. `shared/courses/course-schedule.ts` is the single closing rule (end date, else start date, else still open), used by the card, the form and `RegistrationService.register`, which rejects unknown or paused titles (404) and ended courses (410) before inserting. Registrations match the course **by title**, so a new edition needs a new title. The table has RLS with no policies: only the backend reads it.
 
 ## Env config
 
@@ -125,7 +129,7 @@ Husky v9: `pre-commit` runs lint-staged (eslint --fix on staged files); `pre-pus
 
 Backend coverage is **gated**, not just reported: `vitest.config.ts` fails the run below 82% statements / 74% branches / 78% functions / 82% lines. Those thresholds are pinned a few points under actual coverage on purpose (to absorb the flake) — raise them when coverage improves, don't lower them to make a run pass. The frontend has no coverage gate.
 
-Current suite sizes: **590 backend + 120 frontend** unit tests and **19** Playwright tests. `README.md` (badge, stack table, suite table, pyramid) and `docs/CODE_QUALITY.md` repeat these numbers — update them together when the counts change.
+Current suite sizes: **615 backend + 139 frontend** unit tests and **20** Playwright tests. `README.md` (badge, stack table, suite table, pyramid) and `docs/CODE_QUALITY.md` repeat these numbers — update them together when the counts change.
 
 Three GitHub Actions workflows (`ci.yml`, `e2e.yml`, `heartbeat.yml`); only the last needs explaining. `heartbeat.yml` is a cron every 6h that wakes the Render backend and pings Supabase to keep the free tiers from sleeping — not a quality gate, so don't "fix" it by deleting it. The **real** Render keep-alive is an UptimeRobot HTTP monitor every 14 min, configured outside this repo; nothing in the tree points to it.
 

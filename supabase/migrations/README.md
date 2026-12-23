@@ -31,6 +31,7 @@ documento deja constancia del estado real y de lo que aún falta por sanear.
 | 20260926130000 | adopt_courses_table | Por aplicar; en prod no cambia nada |
 | 20260926140000 | drop_authenticated_pii_policies | Por aplicar (requiere autorización) |
 | 20260926150000 | reconcile_pii_tables | Por aplicar (requiere autorización) |
+| 20261223120000 | courses_public_content | Por aplicar **antes** de desplegar el backend que lee `courses` (requiere autorización; necesita `20260926130000`) |
 
 > **No usar `supabase db push`** mientras `20260711120000` siga pendiente: es
 > anterior a las últimas versiones aplicadas, así que `db push` exige

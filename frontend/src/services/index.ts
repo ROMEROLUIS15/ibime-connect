@@ -7,3 +7,4 @@
 
 export { submitContactMessage } from './contact.service';
 export { registerForEvent } from './events.service';
+export { listCourses } from './courses.service';

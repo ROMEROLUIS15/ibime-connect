@@ -63,7 +63,7 @@ La sección **Servicios** presenta la red por los **5 ejes** del estado Mérida,
 | **IA — Inferencia** | Groq Cloud (`openai/gpt-oss-20b`, configurable vía `GROQ_MODEL`) |
 | **Validación** | Zod (esquemas compartidos frontend ↔ backend, incluyendo `sessionId`) |
 | **Observabilidad** | Pino (logs JSON + `requestId`), Sentry (errores 500 + alerta de cuota Groq), LangSmith (trazas del chat) |
-| **Testing** | Vitest (710 tests: 590 backend + 120 frontend), Playwright (19 E2E) |
+| **Testing** | Vitest (754 tests: 615 backend + 139 frontend), Playwright (20 E2E) |
 | **Calidad de Código** | Husky v9 + lint-staged + ESLint (pre-commit & pre-push hooks) + Quality Gate completo |
 | **CI/CD** | GitHub Actions (+ `npm audit`), Dependabot, Vercel CD, Render CD |
 
@@ -304,7 +304,7 @@ ibime-connect/
 │   │   │   └── tools/
 │   │   │       └── check_registration.tool.ts
 │   │   │
-│   │   └── 📁 __tests__/            ← 590 unit tests
+│   │   └── 📁 __tests__/            ← 615 unit tests
 │   │       ├── setup.ts             ← [NUEVO] Polyfill reflect-metadata para tsyringe/Vitest
 │   │       ├── api.integration.test.ts
 │   │       ├── domain/errors/app-error.test.ts
@@ -352,6 +352,7 @@ ibime-connect/
 ├── 📁 docs/
 │   ├── AI_STRATEGY.md
 │   ├── ARCHITECTURE.md             ← Arquitectura híbrida + seguridad HTTP + observabilidad
+│   ├── CARGA_DE_CURSOS.md          ← Cómo publicar un curso en la agenda
 │   ├── CHANGELOG.md
 │   ├── CODE_QUALITY.md
 │   ├── CONTRIBUTING.md
@@ -375,7 +376,7 @@ ibime-connect/
           ╠══════════════════════╣
           ║  Integration Tests   ║  ← Smoke tests HTTP (supertest)
           ╠══════════════════════╣
-          ║   Unit Tests (710)    ║  ← Vitest — lógica, servicios, policy layer
+          ║   Unit Tests (754)    ║  ← Vitest — lógica, servicios, policy layer
           ╚══════════════════════╝
 ```
 
@@ -390,10 +391,13 @@ ibime-connect/
 | **Sentiment Analyzer** | **`sentiment-analyzer.service.test.ts`** | **33** | **3 reglas heurísticas, combinaciones, falsos positivos, mismo resultado con cualquier uso de mayúsculas** |
 | RAG Service | `rag.service.test.ts` | 10 | Threshold, cache, error handling |
 | Groq Provider | `groq.provider.test.ts` | 26 | API calls, tokens, reasoning_effort, error cases |
-| Registration | `registration.service.test.ts` | 12 | DB insert/query, 409 si el correo ya está inscrito en el curso |
-| Registration API | `registration.integration.test.ts` | 8 | 201, 409 "ya estás inscrito" y 500, en `/api/v1` y en la ruta heredada |
+| Registration | `registration.service.test.ts` | 13 | DB insert/query, 409 si el correo ya está inscrito en el curso, sin insertar si el curso no está abierto |
+| Registration API | `registration.integration.test.ts` | 16 | 201, 409 "ya estás inscrito", 410 curso finalizado, 404 inexistente o en pausa y 500, en `/api/v1` y en la ruta heredada |
+| Courses | `course.service.test.ts` | 7 | Cursos activos, orden, campos públicos, 404/410/500 |
+| Courses API | `courses.integration.test.ts` | 4 | `GET /api/v1/courses` y ruta heredada, sin caché |
+| Cierre de cursos | `course-schedule.test.ts` | 5 | Instante exacto de cierre, fechas ausentes |
 | Fondo Editorial (seed RAG) | `fondo-editorial-seed.test.ts` | 13 | 51 entradas, títulos únicos, fichas con autoría y PDF, sin dominio de Vercel |
-| **Total backend** | | **590** | **100% passing, 0 errores TypeScript** |
+| **Total backend** | | **615** | **100% passing, 0 errores TypeScript** |
 
 ```bash
 # Ejecutar todos los unit tests
@@ -456,11 +460,11 @@ ESLint con auto-fix exclusivamente sobre archivos en staging.
 ```
 [1/3] ESLint       → npm run lint       (frontend + backend)
 [2/3] TypeScript   → tsc --noEmit
-[3/3] Vitest       → vitest run         (710 tests: 590 back + 120 front)
+[3/3] Vitest       → vitest run         (754 tests: 615 back + 139 front)
 ```
 
 ### CI/CD (GitHub Actions)
-1. **`ci.yml`**: Quality Gate rápido (~40s) — lint + 710 tests (590 back + 120 front).
+1. **`ci.yml`**: Quality Gate rápido (~40s) — lint + 754 tests (615 back + 139 front).
 2. **`e2e.yml`**: Playwright E2E con Chromium (~3-4 min).
 
 > 📄 Documentación completa: [`CODE_QUALITY.md`](./docs/CODE_QUALITY.md)

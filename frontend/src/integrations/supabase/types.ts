@@ -72,8 +72,11 @@ export type Database = {
         Row: {
           capacity: number
           created_at: string | null
+          description: string | null
           end_date: string | null
           id: string
+          image_url: string | null
+          location: string | null
           start_date: string | null
           status: string
           title: string
@@ -82,8 +85,11 @@ export type Database = {
         Insert: {
           capacity?: number
           created_at?: string | null
+          description?: string | null
           end_date?: string | null
           id?: string
+          image_url?: string | null
+          location?: string | null
           start_date?: string | null
           status: string
           title: string
@@ -92,8 +98,11 @@ export type Database = {
         Update: {
           capacity?: number
           created_at?: string | null
+          description?: string | null
           end_date?: string | null
           id?: string
+          image_url?: string | null
+          location?: string | null
           start_date?: string | null
           status?: string
           title?: string

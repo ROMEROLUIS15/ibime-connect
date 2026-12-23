@@ -46,6 +46,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class GoneError extends AppError {
+  constructor(message: string) {
+    super(message, 410);
+  }
+}
+
 export class RateLimitError extends AppError {
   constructor() {
     super('Demasiadas solicitudes. Por favor intenta más tarde.', 429);

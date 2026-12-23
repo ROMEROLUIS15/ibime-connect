@@ -2,6 +2,30 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [2.8.0] - 2026-12-23
+### 📅 Cursos desde la base de datos y cierre automático de inscripciones
+
+#### 🎨 Frontend
+- La sección de eventos muestra los cursos de `public.courses`; la lista escrita en el código se elimina, junto con los tres eventos cuyas fechas se generaban solas.
+- Al pasar la fecha y hora de cierre, la tarjeta y el formulario abierto muestran «Este curso ya finalizó. Mantente pendiente de nuestras próximas actualizaciones.», sin recargar.
+- Estados de carga, error con «Reintentar» y agenda vacía.
+
+#### 🔐 Backend
+- `GET /v1/courses` (y `/courses`) devuelve los cursos activos.
+- La inscripción se rechaza antes de insertar si el curso no existe o está en pausa (404) o ya finalizó (410).
+
+#### 🗄️ Base de datos
+- Migración `20261223120000_courses_public_content.sql`: descripción, lugar e imagen, título único, validación de fechas y el curso de Braille. **Debe aplicarse antes de desplegar el backend.**
+
+#### 🧪 Testing
+- +25 unit de backend, +19 de frontend, +1 E2E.
+- Totales: **754** unit (615 backend + 139 frontend), **20** E2E.
+
+#### 📝 Documentación
+- Nueva guía `docs/CARGA_DE_CURSOS.md`.
+
+---
+
 ## [2.7.4] - 2026-09-28
 ### 💬 Chat del asistente: negrita, foco y verificación de inscripciones
 

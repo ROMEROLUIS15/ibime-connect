@@ -6,6 +6,11 @@ const mocks = vi.hoisted(() => ({
   mockSelect: vi.fn().mockReturnValue({ eq: vi.fn() }),
   mockLogError: vi.fn(),
   mockChild: vi.fn(),
+  mockAssertOpen: vi.fn(),
+}));
+
+vi.mock('../../services/course.service.js', () => ({
+  CourseService: { assertOpenForRegistration: mocks.mockAssertOpen },
 }));
 
 vi.mock('../../config/supabase.config.js', () => ({
@@ -44,6 +49,15 @@ describe('RegistrationService', () => {
   });
 
   describe('register', () => {
+    it('should not insert when the course is not open for registration', async () => {
+      mocks.mockAssertOpen.mockRejectedValueOnce(new ConflictError('cerrado'));
+
+      await expect(RegistrationService.register(REGISTRANT, 'req-1')).rejects.toThrow('cerrado');
+
+      expect(mocks.mockAssertOpen).toHaveBeenCalledWith(REGISTRANT.courseName, 'req-1');
+      expect(mocks.mockInsert).not.toHaveBeenCalled();
+    });
+
     it('should map camelCase courseName to snake_case course_name and insert the row', async () => {
       // Arrange
       mocks.mockInsert.mockResolvedValueOnce({ error: null });

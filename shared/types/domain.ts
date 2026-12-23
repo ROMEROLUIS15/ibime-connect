@@ -55,6 +55,17 @@ export interface CreateContactMessageInput {
 
 // ─── Events / Registrations ──────────────────────────────────────────────────
 
+/** Curso publicado. Las fechas son ISO 8601. */
+export interface Course {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly location: string | null;
+  readonly imageUrl: string | null;
+  readonly startDate: string | null;
+  readonly endDate: string | null;
+}
+
 export interface CourseRegistration {
   readonly id: string;
   readonly name: string;
@@ -97,14 +108,3 @@ export interface ChatResponse {
 export type ApiResult<T> =
   | { readonly ok: true; readonly data: T }
   | { readonly ok: false; readonly error: string; readonly status?: number };
-
-// ─── Events (UI model — not DB model) ────────────────────────────────────────
-
-export interface Event {
-  readonly id: number;
-  readonly image: string;
-  readonly title: string;
-  readonly date: string;
-  readonly location: string;
-  readonly description: string;
-}
