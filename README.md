@@ -63,7 +63,7 @@ La sección **Servicios** presenta la red por los **5 ejes** del estado Mérida,
 | **IA — Inferencia** | Groq Cloud (`openai/gpt-oss-20b`, configurable vía `GROQ_MODEL`) |
 | **Validación** | Zod (esquemas compartidos frontend ↔ backend, incluyendo `sessionId`) |
 | **Observabilidad** | Pino (logs JSON + `requestId`), Sentry (errores 500 + alerta de cuota Groq), LangSmith (trazas del chat) |
-| **Testing** | Vitest (848 tests: 709 backend + 139 frontend), Playwright (20 E2E) |
+| **Testing** | Vitest (851 tests: 712 backend + 139 frontend), Playwright (20 E2E) |
 | **Calidad de Código** | Husky v9 + lint-staged + ESLint (pre-commit & pre-push hooks) + Quality Gate completo |
 | **CI/CD** | GitHub Actions (+ `npm audit`), Dependabot, Vercel CD, Render CD |
 
@@ -308,7 +308,7 @@ ibime-connect/
 │   │   │   └── tools/
 │   │   │       └── check_registration.tool.ts
 │   │   │
-│   │   └── 📁 __tests__/            ← 709 unit tests
+│   │   └── 📁 __tests__/            ← 712 unit tests
 │   │       ├── setup.ts             ← [NUEVO] Polyfill reflect-metadata para tsyringe/Vitest
 │   │       ├── api.integration.test.ts
 │   │       ├── domain/errors/app-error.test.ts
@@ -380,7 +380,7 @@ ibime-connect/
           ╠══════════════════════╣
           ║  Integration Tests   ║  ← Smoke tests HTTP (supertest)
           ╠══════════════════════╣
-          ║   Unit Tests (848)    ║  ← Vitest — lógica, servicios, policy layer
+          ║   Unit Tests (851)    ║  ← Vitest — lógica, servicios, policy layer
           ╚══════════════════════╝
 ```
 
@@ -403,7 +403,7 @@ ibime-connect/
 | Cursos en el chat | `course-answer.test.ts` | 72 | Detección de la pregunta, lista, curso nombrado, finalizado, tema sin curso, límite de 900 caracteres |
 | Cursos en el chat (orquestador) | `chat-orchestrator-courses.test.ts` | 22 | Sin RAG ni LLM, falla de la base, RAG sin acierto, mensajes que no consultan la tabla |
 | Fondo Editorial (seed RAG) | `fondo-editorial-seed.test.ts` | 13 | 51 entradas, títulos únicos, fichas con autoría y PDF, sin dominio de Vercel |
-| **Total backend** | | **709** | **100% passing, 0 errores TypeScript** |
+| **Total backend** | | **712** | **100% passing, 0 errores TypeScript** |
 
 ```bash
 # Ejecutar todos los unit tests
@@ -466,11 +466,11 @@ ESLint con auto-fix exclusivamente sobre archivos en staging.
 ```
 [1/3] ESLint       → npm run lint       (frontend + backend)
 [2/3] TypeScript   → tsc --noEmit
-[3/3] Vitest       → vitest run         (848 tests: 709 back + 139 front)
+[3/3] Vitest       → vitest run         (851 tests: 712 back + 139 front)
 ```
 
 ### CI/CD (GitHub Actions)
-1. **`ci.yml`**: Quality Gate rápido (~40s) — lint + 848 tests (709 back + 139 front).
+1. **`ci.yml`**: Quality Gate rápido (~40s) — lint + 851 tests (712 back + 139 front).
 2. **`e2e.yml`**: Playwright E2E con Chromium (~3-4 min).
 
 > 📄 Documentación completa: [`CODE_QUALITY.md`](./docs/CODE_QUALITY.md)

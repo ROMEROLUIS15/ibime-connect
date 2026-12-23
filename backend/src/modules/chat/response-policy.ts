@@ -9,6 +9,7 @@
  * The LLM NEVER produces the final output — this policy does.
  */
 
+import { MAX_ANSWER_LENGTH } from '@shared/validators/schemas.js';
 import { checkResponseGuardrail, type GuardrailOptions } from './response-guardrail.js';
 
 export type ChatIntent = 'registration' | 'catalog' | 'general';
@@ -57,12 +58,6 @@ export function getCatalogMissFallback(userMessage: string): string {
   const asksForLibraryCatalog = CATALOG_WORD.test(userMessage) && !TRAINING_WORDS.test(userMessage);
   return asksForLibraryCatalog ? LIBRARY_CATALOG_FALLBACK : getIntentFallback('catalog');
 }
-
-/**
- * Maximum acceptable answer length (characters).
- * Prevents runaway LLM responses.
- */
-const MAX_ANSWER_LENGTH = 1500;
 
 /**
  * Minimum acceptable answer length (characters).
