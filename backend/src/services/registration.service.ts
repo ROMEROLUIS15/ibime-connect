@@ -2,6 +2,7 @@ import { supabaseClient } from '../config/supabase.config.js';
 import { logger } from '../infrastructure/logger/index.js';
 import { ConflictError, handleSupabaseError } from '../domain/errors/app-error.js';
 import { maskEmail } from '../utils/pii.util.js';
+import { CourseService } from './course.service.js';
 
 /** Código de Postgres para la violación de una restricción UNIQUE. */
 const UNIQUE_VIOLATION = '23505';
@@ -19,6 +20,9 @@ export interface CourseRegistration {
 export class RegistrationService {
   static async register(data: CourseRegistration, requestId?: string) {
     const log = requestId ? logger.child({ requestId }) : logger;
+
+    // Rechaza cursos inexistentes, en pausa o finalizados antes de insertar.
+    await CourseService.assertOpenForRegistration(data.courseName, requestId);
 
     // La constraint UNIQUE(email, course_name) impide inscribir dos veces el mismo
     // correo en un curso. Ese rechazo se informa a la persona ("ya estás inscrito"):

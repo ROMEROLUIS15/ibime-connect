@@ -1,8 +1,35 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Formularios IBIME', () => {
+  const course = {
+    id: 'e2e-course',
+    title: 'Curso E2E de Lectura',
+    description: 'Curso de prueba.',
+    location: 'Biblioteca Central',
+    imageUrl: null,
+    startDate: '2027-01-08T13:00:00Z',
+    endDate: '2027-02-05T16:00:00Z',
+  };
+
   test.beforeEach(async ({ page }) => {
+    // Cursos simulados y reloj fijo antes de su cierre: la prueba no depende de
+    // la base de datos ni del día en que se ejecute.
+    await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'));
+    await page.route('**/courses', async (route) => {
+      await route.fulfill({ status: 200, json: { courses: [course] } });
+    });
     await page.goto('/');
+  });
+
+  test('un curso finalizado muestra el aviso en lugar del botón', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-03-01T12:00:00Z'));
+    await page.reload();
+    await page.locator('#eventos').scrollIntoViewIfNeeded();
+
+    await expect(page.getByText(
+      'Este curso ya finalizó. Mantente pendiente de nuestras próximas actualizaciones.',
+    )).toBeVisible();
+    await expect(page.getByRole('button', { name: /Inscribirse/i })).toHaveCount(0);
   });
 
   test('debe enviar el formulario de contacto exitosamente', async ({ page }) => {

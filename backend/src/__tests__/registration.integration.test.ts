@@ -1,15 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 
-const mocks = vi.hoisted(() => ({ mockInsert: vi.fn() }));
+const mocks = vi.hoisted(() => ({ mockInsert: vi.fn(), mockCourses: vi.fn() }));
 
 vi.mock('../config/supabase.config.js', () => ({
   supabaseClient: {
-    from: vi.fn().mockReturnValue({ insert: mocks.mockInsert }),
+    // `courses` se consulta antes de insertar en `course_registrations`.
+    from: vi.fn((table: string) =>
+      table === 'courses'
+        ? { select: () => ({ eq: mocks.mockCourses }) }
+        : { insert: mocks.mockInsert }
+    ),
   },
 }));
 
 import app from '../app.js';
+import { COURSE_ENDED_MESSAGE } from '@shared/courses/course-schedule.js';
 
 // --- Fixtures -----------------------------------------------------------------
 
@@ -30,12 +36,20 @@ const UNIQUE_VIOLATION = {
   details: `Key (email, course_name)=(${REGISTRATION.email}, ${REGISTRATION.courseName}) already exists.`,
 };
 
+/** Filas que devuelve `courses` (la consulta ya filtra por status 'active'). */
+const activeCourses = (endDate: string | null) => ({
+  data: [{ id: 'c1', title: REGISTRATION.courseName, start_date: null, end_date: endDate }],
+  error: null,
+});
+
 // --- Suite --------------------------------------------------------------------
 
 // Las dos rutas montadas (versionada y heredada) deben comportarse igual.
 describe.each(['/api/v1/registrations', '/api/registrations'])('POST %s', (path) => {
   beforeEach(() => {
     mocks.mockInsert.mockReset();
+    mocks.mockCourses.mockReset();
+    mocks.mockCourses.mockResolvedValue(activeCourses(null));
   });
 
   it('inscribe a la persona y responde 201', async () => {
@@ -83,5 +97,41 @@ describe.each(['/api/v1/registrations', '/api/registrations'])('POST %s', (path)
 
     expect(response.status).toBe(500);
     expect(response.body.text).not.toBe(ALREADY_REGISTERED);
+  });
+
+  it('responde 410 y no inscribe si el curso ya finalizó', async () => {
+    mocks.mockCourses.mockResolvedValueOnce(activeCourses('2020-01-01T12:00:00Z'));
+
+    const response = await request(app).post(path).send(REGISTRATION);
+
+    expect(response.status).toBe(410);
+    expect(response.body.text).toBe(COURSE_ENDED_MESSAGE);
+    expect(COURSE_ENDED_MESSAGE).toBe(
+      'Este curso ya finalizó. Mantente pendiente de nuestras próximas actualizaciones.'
+    );
+    expect(mocks.mockInsert).not.toHaveBeenCalled();
+  });
+
+  // Un curso en pausa no sale en la consulta de activos: igual que uno inexistente.
+  it.each([
+    ['desconocido', 'Curso inventado'],
+    ['en pausa', REGISTRATION.courseName],
+  ])('responde 404 y no inscribe en un curso %s', async (_caso, courseName) => {
+    mocks.mockCourses.mockResolvedValueOnce({ data: [], error: null });
+
+    const response = await request(app).post(path).send({ ...REGISTRATION, courseName });
+
+    expect(response.status).toBe(404);
+    expect(response.body.text).toBe('Curso no encontrado');
+    expect(mocks.mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('responde 500 y no inscribe si no se puede consultar el curso', async () => {
+    mocks.mockCourses.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+
+    const response = await request(app).post(path).send(REGISTRATION);
+
+    expect(response.status).toBe(500);
+    expect(mocks.mockInsert).not.toHaveBeenCalled();
   });
 });

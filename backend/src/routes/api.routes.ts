@@ -2,6 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { ChatController } from '../controllers/chat.controller.js';
 import { ContactController } from '../controllers/contact.controller.js';
+import { CourseController } from '../controllers/course.controller.js';
 import { RegistrationController } from '../controllers/registration.controller.js';
 import { RagProbeController } from '../controllers/rag-probe.controller.js';
 import { CacheService } from '../infrastructure/cache/cache.service.js';
@@ -34,6 +35,10 @@ router.post('/v1/contact', (req, res, next) =>
   new ContactController().handleSubmission(req, res, next)
 );
 
+router.get('/v1/courses', (req, res, next) =>
+  new CourseController().handleList(req, res, next)
+);
+
 router.post('/v1/registrations', (req, res, next) =>
   new RegistrationController().handleRegistration(req, res, next)
 );
@@ -48,6 +53,10 @@ router.post('/chat', chatLimiter, (req, res, next) =>
 
 router.post('/contact', (req, res, next) =>
   new ContactController().handleSubmission(req, res, next)
+);
+
+router.get('/courses', (req, res, next) =>
+  new CourseController().handleList(req, res, next)
 );
 
 router.post('/registrations', (req, res, next) =>

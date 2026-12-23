@@ -7,10 +7,12 @@ import { useToast } from '@/hooks/use-toast';
 import { useFocusTrap, useEscapeKey } from '@/hooks/use-focus-trap';
 import { registerForEvent } from '@/services';
 import { createCourseRegistrationSchema } from '@shared/validators/schemas';
-import type { Event } from '@shared/types/domain';
+import type { Course } from '@shared/types/domain';
+import { COURSE_ENDED_MESSAGE, isCourseEnded } from '@shared/courses/course-schedule';
+import { useNow } from '@/hooks/use-now';
 
 interface RegistrationModalProps {
-  readonly event: Event;
+  readonly course: Course;
   readonly onClose: () => void;
 }
 
@@ -20,7 +22,7 @@ interface RegistrationFormState {
   phone: string;
 }
 
-export function RegistrationModal({ event, onClose }: RegistrationModalProps): JSX.Element | null {
+export function RegistrationModal({ course, onClose }: RegistrationModalProps): JSX.Element | null {
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
@@ -30,6 +32,10 @@ export function RegistrationModal({ event, onClose }: RegistrationModalProps): J
     phone: '',
   });
   const modalRef = useRef<HTMLDivElement>(null);
+  // El servidor manda: el reloj del visitante puede estar atrasado.
+  const [closedByServer, setClosedByServer] = useState<boolean>(false);
+  const now = useNow();
+  const isEnded = closedByServer || isCourseEnded(course, now);
 
   // Ensure portal target exists before rendering
   useEffect(() => {
@@ -50,7 +56,7 @@ export function RegistrationModal({ event, onClose }: RegistrationModalProps): J
 
     const parseResult = createCourseRegistrationSchema.safeParse({
       ...formData,
-      courseName: event.title,
+      courseName: course.title,
     });
 
     if (!parseResult.success) {
@@ -69,9 +75,12 @@ export function RegistrationModal({ event, onClose }: RegistrationModalProps): J
     if (result.ok) {
       toast({
         title: '¡Inscripción exitosa!',
-        description: `Te has inscrito en "${event.title}". Te contactaremos pronto.`,
+        description: `Te has inscrito en "${course.title}". Te contactaremos pronto.`,
       });
       onClose();
+    } else if (result.status === 410) {
+      // El aviso se muestra dentro del formulario, no como error.
+      setClosedByServer(true);
     } else if (result.status === 409) {
       // El correo ya está inscrito en este curso: es un aviso, no un error.
       toast({
@@ -118,8 +127,8 @@ export function RegistrationModal({ event, onClose }: RegistrationModalProps): J
           Inscripción
         </h3>
         {/* Un solo renglón: así todos los modales miden lo mismo; la fecha ya está en la tarjeta. */}
-        <p className="text-sm text-muted-foreground mb-5 truncate" title={event.title}>
-          {event.title}
+        <p className="text-sm text-muted-foreground mb-5 truncate" title={course.title}>
+          {course.title}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -172,10 +181,16 @@ export function RegistrationModal({ event, onClose }: RegistrationModalProps): J
             />
           </div>
 
+          {isEnded && (
+            <p role="alert" className="rounded-lg bg-muted px-4 py-3 text-sm font-medium text-foreground">
+              {COURSE_ENDED_MESSAGE}
+            </p>
+          )}
+
           <Button
             type="submit"
             className="w-full h-11 btn-hero"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isEnded}
           >
             {isSubmitting && (
               <Loader2 className="w-5 h-5 mr-2 animate-spin" aria-hidden="true" />
