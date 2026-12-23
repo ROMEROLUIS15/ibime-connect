@@ -80,10 +80,13 @@ export const chatRequestSchema = z.object({
     .max(255)
     .toLowerCase()
     .optional(),
-  /** UUID estable generado por el cliente al iniciar la conversación. */
+  /**
+   * UUID estable generado por el cliente al iniciar la conversación.
+   * `z.guid` valida solo la forma: `z.uuid` de Zod 4 exige además los bits de
+   * versión y variante, y rechazaría ids que el backend ya aceptaba.
+   */
   sessionId: z
-    .string()
-    .uuid('sessionId debe ser un UUID válido')
+    .guid('sessionId debe ser un UUID válido')
     .optional(),
 });
 

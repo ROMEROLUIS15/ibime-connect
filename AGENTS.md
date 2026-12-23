@@ -53,7 +53,7 @@ The CI has historically broken on a `file:..` self-dependency; reproduce install
 - **Backend build**: `backend/scripts/copy-shared-zod.mjs` (runs as `prebuild`) copies `backend/node_modules/zod` into `shared/node_modules/zod`, because Render builds with `rootDir: backend` and `shared/` has no `node_modules` of its own. It fails loudly by design — don't re-wrap it in `|| true`.
 - **Frontend build**: `frontend/vite.config.ts` aliases `zod` to `frontend/node_modules/zod` so Vercel doesn't choke resolving the external `shared/` folder.
 
-Both sides are pinned to **zod 3** (unified 2026-07): frontend and backend share `shared/validators/schemas.ts`, and a v3/v4 split made `.email()` and error formatting diverge between them. Dependabot will periodically try to bump either side to zod 4 — don't merge that unless you migrate **both** sides together (plus `@hookform/resolvers` v5 on the frontend).
+Root, backend and frontend all use **zod 4** (migrated together 2026-12): they share `shared/validators/schemas.ts`, so keep the three `package.json` files on the same major — a split makes validation and error formatting diverge. `chatRequestSchema.sessionId` uses `z.guid`, not `z.uuid`: zod 4's `uuid` also enforces the RFC version/variant bits and would reject ids the backend already accepts (pinned by `backend/src/__tests__/shared/schemas.test.ts`).
 
 ## Frontend structure
 
@@ -125,7 +125,7 @@ Husky v9: `pre-commit` runs lint-staged (eslint --fix on staged files); `pre-pus
 
 Backend coverage is **gated**, not just reported: `vitest.config.ts` fails the run below 82% statements / 74% branches / 78% functions / 82% lines. Those thresholds are pinned a few points under actual coverage on purpose (to absorb the flake) — raise them when coverage improves, don't lower them to make a run pass. The frontend has no coverage gate.
 
-Current suite sizes: **580 backend + 120 frontend** unit tests and **19** Playwright tests. `README.md` (badge, stack table, suite table, pyramid) and `docs/CODE_QUALITY.md` repeat these numbers — update them together when the counts change.
+Current suite sizes: **584 backend + 120 frontend** unit tests and **19** Playwright tests. `README.md` (badge, stack table, suite table, pyramid) and `docs/CODE_QUALITY.md` repeat these numbers — update them together when the counts change.
 
 Three GitHub Actions workflows (`ci.yml`, `e2e.yml`, `heartbeat.yml`); only the last needs explaining. `heartbeat.yml` is a cron every 6h that wakes the Render backend and pings Supabase to keep the free tiers from sleeping — not a quality gate, so don't "fix" it by deleting it. The **real** Render keep-alive is an UptimeRobot HTTP monitor every 14 min, configured outside this repo; nothing in the tree points to it.
 
